@@ -21,7 +21,22 @@ from supabase import Client, create_client
 # ──────────────────────────────────────────────
 # 경로 및 환경 변수
 # ──────────────────────────────────────────────
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
+def resolve_project_root() -> Path:
+    app_path = Path(__file__).resolve()
+    candidates = [Path.cwd().resolve(), app_path.parent, *app_path.parents]
+    seen: set[Path] = set()
+
+    for candidate in candidates:
+        if candidate in seen:
+            continue
+        seen.add(candidate)
+        if (candidate / ".env").exists() or (candidate / "logo.png").exists():
+            return candidate
+
+    return app_path.parent
+
+
+PROJECT_ROOT = resolve_project_root()
 ENV_PATH = PROJECT_ROOT / ".env"
 LOGO_PATH = PROJECT_ROOT / "logo.png"
 
@@ -86,10 +101,6 @@ TITLE_SYSTEM_PROMPT = (
 # 로깅 설정
 # ──────────────────────────────────────────────
 def setup_logging() -> logging.Logger:
-    log_dir = PROJECT_ROOT / "logs"
-    log_dir.mkdir(exist_ok=True)
-    log_file = log_dir / f"multi_user_rag_{datetime.now().strftime('%Y%m%d')}.log"
-
     logger = logging.getLogger("multi_user_rag")
     logger.setLevel(logging.WARNING)
     logger.handlers.clear()
@@ -99,15 +110,28 @@ def setup_logging() -> logging.Logger:
         datefmt="%Y-%m-%d %H:%M:%S",
     )
 
-    file_handler = logging.FileHandler(log_file, encoding="utf-8")
-    file_handler.setLevel(logging.WARNING)
-    file_handler.setFormatter(formatter)
-
     console_handler = logging.StreamHandler()
     console_handler.setLevel(logging.WARNING)
     console_handler.setFormatter(formatter)
 
-    logger.addHandler(file_handler)
+    log_file = None
+    for log_dir in (PROJECT_ROOT / "logs", Path(tempfile.gettempdir()) / "ena_rag_logs"):
+        try:
+            log_dir.mkdir(parents=True, exist_ok=True)
+            log_file = log_dir / f"multi_user_rag_{datetime.now().strftime('%Y%m%d')}.log"
+            break
+        except OSError:
+            continue
+
+    if log_file is not None:
+        try:
+            file_handler = logging.FileHandler(log_file, encoding="utf-8")
+            file_handler.setLevel(logging.WARNING)
+            file_handler.setFormatter(formatter)
+            logger.addHandler(file_handler)
+        except OSError:
+            pass
+
     logger.addHandler(console_handler)
     logger.propagate = False
 
